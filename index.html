@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>黄梅县降雨量查询</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; background: #f0f4f8; color: #333; }
+
+.header {
+  background: linear-gradient(135deg, #1a73e8, #0d47a1);
+  color: white; padding: 12px 20px;
+  display: flex; align-items: center; justify-content: space-between;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+}
+.header h1 { font-size: 20px; font-weight: 600; white-space: nowrap; }
+.header .search-box { display: flex; align-items: center; gap: 8px; }
+.header input[type="text"] {
+  padding: 8px 14px; border: none; border-radius: 20px;
+  width: 220px; font-size: 14px; outline: none;
+}
+.header .btn-white {
+  padding: 8px 16px; border: none; border-radius: 20px;
+  background: white; color: #1a73e8; font-weight: 600;
+  cursor: pointer; font-size: 14px;
+}
+.header .btn-white:hover { background: #e8f0fe; }
+
+.toolbar {
+  background: white; padding: 10px 20px;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  border-bottom: 1px solid #e0e0e0;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+}
+.toolbar .section-label { font-size: 12px; color: #999; margin-right: 2px; }
+.range-btn {
+  padding: 6px 14px; border: 1px solid #ddd; border-radius: 16px;
+  background: white; cursor: pointer; font-size: 13px; color: #555;
+  transition: all 0.15s;
+}
+.range-btn:hover { border-color: #1a73e8; color: #1a73e8; }
+.range-btn.active { background: #1a73e8; color: white; border-color: #1a73e8; }
+.toolbar .divider { width: 1px; height: 24px; background: #e0e0e0; margin: 0 4px; }
+.toolbar input[type="datetime-local"] {
+  padding: 5px 8px; border: 1px solid #ddd; border-radius: 6px;
+  font-size: 13px; outline: none; color: #555;
+}
+.toolbar input[type="datetime-local"]:focus { border-color: #1a73e8; }
+.toolbar .btn-query {
+  padding: 6px 14px; border: none; border-radius: 6px;
+  background: #1a73e8; color: white; font-size: 13px;
+  cursor: pointer; font-weight: 500;
+}
+.toolbar .btn-query:hover { background: #1557b0; }
+.auto-refresh {
+  margin-left: auto; display: flex; align-items: center; gap: 6px;
+  font-size: 12px; color: #888;
+}
+.auto-refresh label { cursor: pointer; display: flex; align-items: center; gap: 5px; }
+.toggle {
+  position: relative; width: 36px; height: 20px; background: #ccc;
+  border-radius: 10px; cursor: pointer; transition: background 0.2s;
+}
+.toggle.on { background: #1a73e8; }
+.toggle::after {
+  content: ''; position: absolute; top: 2px; left: 2px;
+  width: 16px; height: 16px; background: white; border-radius: 50%;
+  transition: transform 0.2s;
+}
+.toggle.on::after { transform: translateX(16px); }
+.refresh-timer { color: #1a73e8; font-weight: 500; }
+
+.main { display: flex; height: calc(100vh - 104px); }
+
+.sidebar {
+  width: 200px; background: white; border-right: 1px solid #e0e0e0;
+  overflow-y: auto; padding: 10px; flex-shrink: 0;
+}
+.sidebar h3 {
+  font-size: 13px; color: #666; margin-bottom: 8px;
+  padding: 4px 8px; border-bottom: 1px solid #eee;
+}
+.town-btn {
+  display: block; width: 100%; padding: 9px 12px;
+  border: none; background: none; text-align: left;
+  cursor: pointer; font-size: 14px; color: #333;
+  border-radius: 6px; margin-bottom: 2px; transition: all 0.15s;
+}
+.town-btn:hover { background: #e8f0fe; color: #1a73e8; }
+.town-btn.active { background: #1a73e8; color: white; }
+.town-btn.live-btn { font-weight: 600; color: #1a73e8; }
+.town-btn.live-btn.active { color: white; }
+.town-btn .rain-dot {
+  display: inline-block; width: 8px; height: 8px;
+  border-radius: 50%; margin-right: 6px;
+}
+.rain-dot.none { background: #ccc; }
+.rain-dot.light { background: #4fc3f7; }
+.rain-dot.moderate { background: #2196f3; }
+.rain-dot.heavy { background: #f44336; }
+
+.content { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+.map-container { height: 45%; position: relative; }
+#map { width: 100%; height: 100%; }
+
+.chart-area { flex: 1; padding: 16px 20px; overflow-y: auto; background: white; }
+
+.info-cards { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+.info-card {
+  flex: 1; min-width: 120px; padding: 14px 16px;
+  border-radius: 10px; color: white;
+}
+.info-card .label { font-size: 12px; opacity: 0.9; }
+.info-card .value { font-size: 22px; font-weight: 700; margin-top: 4px; }
+.info-card.total { background: linear-gradient(135deg, #1a73e8, #4fc3f7); }
+.info-card.max { background: linear-gradient(135deg, #f57c00, #ffb74d); }
+.info-card.status { background: linear-gradient(135deg, #43a047, #81c784); }
+.info-card.hours { background: linear-gradient(135deg, #7b1fa2, #ba68c8); }
+.info-card.temp { background: linear-gradient(135deg, #e53935, #ef9a9a); }
+.info-card.wind { background: linear-gradient(135deg, #546e7a, #90a4ae); }
+
+.chart-wrapper {
+  background: #fafafa; border-radius: 10px; padding: 16px;
+  border: 1px solid #eee;
+}
+.chart-wrapper h3 { font-size: 15px; color: #555; margin-bottom: 10px; }
+
+.location-name {
+  font-size: 16px; font-weight: 600; color: #1a73e8; margin-bottom: 4px;
+  display: flex; align-items: center; gap: 8px;
+}
+
+.badge {
+  display: inline-block; padding: 2px 8px; border-radius: 10px;
+  font-size: 11px; font-weight: 600; line-height: 1.6;
+}
+.badge-live { background: #e8f5e9; color: #2e7d32; }
+.badge-forecast { background: #e3f2fd; color: #1565c0; }
+
+.warn-box {
+  background: #fff3e0; border: 1px solid #ffb74d; border-radius: 8px;
+  padding: 10px 14px; margin-bottom: 12px; font-size: 13px;
+  display: flex; align-items: flex-start; gap: 8px;
+}
+.warn-box .warn-icon { font-size: 18px; flex-shrink: 0; }
+.warn-box .warn-text { line-height: 1.5; }
+.warn-box .warn-title { font-weight: 600; color: #e65100; margin-bottom: 2px; }
+
+.loading { text-align: center; padding: 40px; color: #999; }
+.loading::after {
+  content: ''; display: inline-block;
+  width: 24px; height: 24px; border: 3px solid #e0e0e0;
+  border-top-color: #1a73e8; border-radius: 50%;
+  animation: spin 0.8s linear infinite; margin-left: 8px;
+  vertical-align: middle;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.empty-hint { text-align: center; padding: 60px 20px; color: #999; }
+.empty-hint p { font-size: 15px; margin-bottom: 8px; }
+.empty-hint .sub { font-size: 13px; color: #bbb; }
+
+@media (max-width: 768px) {
+  .main { flex-direction: column; }
+  .sidebar {
+    width: 100%; height: auto; max-height: 120px;
+    display: flex; flex-wrap: wrap; gap: 4px; padding: 8px;
+    border-right: none; border-bottom: 1px solid #e0e0e0;
+  }
+  .sidebar h3 { display: none; }
+  .town-btn { width: auto; margin: 0; padding: 6px 10px; font-size: 13px; }
+  .header input[type="text"] { width: 140px; }
+  .map-container { height: 35%; }
+  .toolbar { padding: 8px 12px; gap: 6px; }
+  .toolbar input[type="datetime-local"] { width: 130px; }
+  .auto-refresh { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>黄梅县降雨量查询</h1>
+  <div class="search-box">
+    <input type="text" id="searchInput" placeholder="搜索村/地名..." />
+    <button class="btn-white" onclick="searchLocation()">搜索</button>
+  </div>
+</div>
+
+<div class="toolbar">
+  <span class="section-label">时间段:</span>
+  <button class="range-btn" data-hours="6" onclick="setRange(6,this)">6小时</button>
+  <button class="range-btn active" data-hours="24" onclick="setRange(24,this)">24小时</button>
+  <button class="range-btn" data-hours="48" onclick="setRange(48,this)">48小时</button>
+  <button class="range-btn" data-hours="72" onclick="setRange(72,this)">72小时</button>
+  <button class="range-btn" data-hours="168" onclick="setRange(168,this)">7天</button>
+  <div class="divider"></div>
+  <input type="datetime-local" id="startTime" />
+  <span style="font-size:13px;color:#999">至</span>
+  <input type="datetime-local" id="endTime" />
+  <button class="btn-query" onclick="queryCustomRange()">查询</button>
+  <div class="auto-refresh">
+    <button class="btn-query" onclick="manualRefresh()" style="background:#43a047">刷新</button>
+    <div class="divider"></div>
+    <label>
+      <div class="toggle" id="autoRefreshToggle" onclick="toggleAutoRefresh()"></div>
+      自动刷新
+    </label>
+    <span class="refresh-timer" id="refreshTimer" style="display:none"></span>
+  </div>
+</div>
+
+<div class="main">
+  <div class="sidebar" id="sidebar">
+    <h3>快速选择</h3>
+  </div>
+  <div class="content">
+    <div class="map-container">
+      <div id="map"></div>
+    </div>
+    <div class="chart-area" id="chartArea">
+      <div class="empty-hint">
+        <p>点击地图或选择乡镇查看降雨量</p>
+        <p class="sub">支持点击地图任意位置、搜索地名、或从左侧选择乡镇</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// 黄梅县中央气象台站点ID
+const NMC_STATION = 'YfzjW';
+
+const TOWNS = [
+  { name: '黄梅镇', lat: 30.07, lng: 115.94 },
+  { name: '小池镇', lat: 29.97, lng: 116.00 },
+  { name: '濯港镇', lat: 30.03, lng: 115.87 },
+  { name: '蔡山镇', lat: 29.98, lng: 115.82 },
+  { name: '新开镇', lat: 29.95, lng: 115.90 },
+  { name: '独山镇', lat: 30.10, lng: 115.82 },
+  { name: '大河镇', lat: 30.15, lng: 115.87 },
+  { name: '停前镇', lat: 30.13, lng: 115.98 },
+  { name: '五祖镇', lat: 30.18, lng: 115.93 },
+  { name: '分路镇', lat: 29.95, lng: 115.78 },
+  { name: '孔垄镇', lat: 29.97, lng: 115.85 },
+  { name: '下新镇', lat: 30.02, lng: 116.03 },
+  { name: '杉木乡', lat: 30.12, lng: 115.90 },
+  { name: '柳林乡', lat: 30.20, lng: 115.88 },
+  { name: '苦竹乡', lat: 30.15, lng: 115.90 },
+  { name: '刘佐乡', lat: 29.92, lng: 116.05 },
+  { name: '龙感湖', lat: 29.88, lng: 115.97 },
+];
+
+let map, marker, chart, activeTown = null;
+let currentLat = null, currentLng = null, currentName = null;
+let useNMC = false; // 是否使用中央气象台实况数据
+let selectedHours = 24;
+let customStart = null, customEnd = null;
+let autoRefreshOn = false, refreshInterval = null, refreshCountdown = 0;
+
+function init() {
+  map = L.map('map').setView([30.05, 115.92], 11);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap', maxZoom: 18
+  }).addTo(map);
+
+  map.on('click', function(e) {
+    useNMC = false;
+    selectPoint(e.latlng.lat, e.latlng.lng, '选中位置');
+  });
+
+  const sidebar = document.getElementById('sidebar');
+
+  // 黄梅县实况按钮
+  const liveBtn = document.createElement('button');
+  liveBtn.className = 'town-btn live-btn';
+  liveBtn.id = 'btn-live';
+  liveBtn.innerHTML = '黄梅县实况（气象台）';
+  liveBtn.onclick = () => loadNMCLive();
+  sidebar.appendChild(liveBtn);
+
+  // 分隔
+  const sep = document.createElement('h3');
+  sep.textContent = '选择乡镇';
+  sidebar.appendChild(sep);
+
+  TOWNS.forEach(town => {
+    const btn = document.createElement('button');
+    btn.className = 'town-btn';
+    btn.id = 'town-' + town.name;
+    btn.innerHTML = town.name;
+    btn.onclick = () => selectTown(town);
+    sidebar.appendChild(btn);
+  });
+
+  document.getElementById('searchInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') searchLocation();
+  });
+
+  initTimeInputs();
+
+  // 默认加载实况
+  loadNMCLive();
+}
+
+function initTimeInputs() {
+  const now = new Date();
+  const past = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  document.getElementById('endTime').value = formatLocalDT(now);
+  document.getElementById('startTime').value = formatLocalDT(past);
+}
+
+function formatLocalDT(d) {
+  const p = n => (n < 10 ? '0' : '') + n;
+  return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
+function setRange(hours, btnEl) {
+  selectedHours = hours;
+  customStart = null;
+  customEnd = null;
+  document.querySelectorAll('.range-btn').forEach(b => b.classList.remove('active'));
+  if (btnEl) btnEl.classList.add('active');
+  const now = new Date();
+  const start = new Date(now.getTime() - hours * 60 * 60 * 1000);
+  document.getElementById('endTime').value = formatLocalDT(now);
+  document.getElementById('startTime').value = formatLocalDT(start);
+  if (currentLat !== null) fetchRainfall(currentLat, currentLng, currentName);
+}
+
+function queryCustomRange() {
+  const s = document.getElementById('startTime').value;
+  const e = document.getElementById('endTime').value;
+  if (!s || !e) return;
+  customStart = new Date(s);
+  customEnd = new Date(e);
+  document.querySelectorAll('.range-btn').forEach(b => b.classList.remove('active'));
+  // 自定义时间范围不支持气象台实况
+  if (currentLat !== null) {
+    useNMC = false;
+    fetchRainfall(currentLat, currentLng, currentName);
+  }
+}
+
+function clearActive() {
+  document.querySelectorAll('.town-btn').forEach(b => b.classList.remove('active'));
+}
+
+function loadNMCLive() {
+  clearActive();
+  const btn = document.getElementById('btn-live');
+  if (btn) btn.classList.add('active');
+  useNMC = true;
+  currentLat = 30.07; currentLng = 115.94; currentName = '黄梅县';
+  if (marker) map.removeLayer(marker);
+  marker = L.marker([30.07, 115.94]).addTo(map);
+  map.setView([30.05, 115.92], 11);
+  fetchNMCLive();
+}
+
+async function fetchNMCLive() {
+  const area = document.getElementById('chartArea');
+  area.innerHTML = '<div class="loading">正在获取中央气象台实况数据...</div>';
+  try {
+    const resp = await fetch('http://www.nmc.cn/rest/weather?stationid=' + NMC_STATION);
+    if (!resp.ok) throw new Error('气象台API请求失败');
+    const json = await resp.json();
+    const data = json.data;
+
+    const real = data.real.weather;
+    const wind = data.real.wind;
+    const passed = data.passedchart || [];
+    const warn = data.real.warn;
+
+    // 过去24小时逐时降雨
+    const results = [];
+    for (const p of passed) {
+      const t = new Date(p.time.replace(' ', 'T'));
+      results.push({ time: t, precip: p.rain1h || 0, temp: p.temperature });
+    }
+
+    const total = results.reduce((s, r) => s + r.precip, 0);
+    const maxPrecip = Math.max(...results.map(r => r.precip));
+    const rainingHours = results.filter(r => r.precip > 0).length;
+    const status = getRainStatus(total);
+
+    let warnHtml = '';
+    if (warn && warn.alert) {
+      warnHtml = `
+        <div class="warn-box">
+          <span class="warn-icon">&#9888;</span>
+          <div class="warn-text">
+            <div class="warn-title">${warn.signaltype}${warn.signallevel}预警</div>
+            ${warn.issuecontent || ''}
+          </div>
+        </div>`;
+    }
+
+    const pubTime = data.real.publish_time || '';
+
+    // 过滤9999无效值
+    const isValid = v => v !== 9999 && v !== '9999' && v !== 9999.0;
+    const windText = (isValid(wind.direct) && isValid(wind.power))
+      ? wind.direct + ' ' + wind.power
+      : '暂无数据';
+    const rainText = isValid(real.rain) ? real.rain + 'mm' : '';
+
+    area.innerHTML = `
+      <div class="location-name">黄梅县 <span class="badge badge-live">气象台实况</span></div>
+      <div style="font-size:12px;color:#999;margin-bottom:12px">数据来源：中央气象台 | 更新时间：${pubTime}</div>
+      ${warnHtml}
+      <div class="info-cards">
+        <div class="info-card total">
+          <div class="label">24h累计降雨</div>
+          <div class="value">${total.toFixed(1)} mm</div>
+        </div>
+        <div class="info-card max">
+          <div class="label">最大小时降雨</div>
+          <div class="value">${maxPrecip.toFixed(1)} mm</div>
+        </div>
+        <div class="info-card status">
+          <div class="label">当前天气</div>
+          <div class="value" style="font-size:18px">${real.info} ${rainText}</div>
+        </div>
+        <div class="info-card temp">
+          <div class="label">气温</div>
+          <div class="value">${isValid(real.temperature) ? real.temperature + '℃' : '--'}</div>
+        </div>
+        <div class="info-card wind">
+          <div class="label">风力</div>
+          <div class="value" style="font-size:18px">${windText}</div>
+        </div>
+        <div class="info-card hours">
+          <div class="label">有降雨时数</div>
+          <div class="value">${rainingHours} h</div>
+        </div>
+      </div>
+      <div class="chart-wrapper">
+        <h3>过去24小时逐时降雨量（实况）</h3>
+        <div style="position:relative;height:260px">
+          <canvas id="rainChart"></canvas>
+        </div>
+      </div>
+    `;
+
+    renderChartData(results, 24);
+
+  } catch (err) {
+    area.innerHTML = `<div class="empty-hint"><p>气象台数据获取失败</p><p class="sub">${err.message}，将尝试使用Open-Meteo数据</p></div>`;
+  }
+}
+
+function selectTown(town) {
+  clearActive();
+  const btn = document.getElementById('town-' + town.name);
+  if (btn) btn.classList.add('active');
+  activeTown = town.name;
+  useNMC = false;
+  selectPoint(town.lat, town.lng, '黄梅县' + town.name);
+}
+
+function selectPoint(lat, lng, name) {
+  if (marker) map.removeLayer(marker);
+  marker = L.marker([lat, lng]).addTo(map);
+  map.setView([lat, lng], Math.max(map.getZoom(), 12));
+  currentLat = lat; currentLng = lng; currentName = name;
+  fetchRainfall(lat, lng, name);
+}
+
+async function fetchRainfall(lat, lng, locationName) {
+  const area = document.getElementById('chartArea');
+  area.innerHTML = '<div class="loading">正在获取降雨数据...</div>';
+
+  try {
+    const now = new Date();
+    let startTime, endTime;
+    if (customStart && customEnd) {
+      startTime = customStart; endTime = customEnd;
+    } else {
+      endTime = now;
+      startTime = new Date(now.getTime() - selectedHours * 60 * 60 * 1000);
+    }
+
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const daysBack = Math.ceil((today - new Date(startTime.getFullYear(), startTime.getMonth(), startTime.getDate())) / 86400000);
+    const daysForward = Math.ceil((new Date(endTime.getFullYear(), endTime.getMonth(), endTime.getDate()) - today) / 86400000) + 1;
+
+    let data;
+    if (daysBack > 92) {
+      const sDate = startTime.toISOString().split('T')[0];
+      const eDate = endTime.toISOString().split('T')[0];
+      const resp = await fetch(`https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lng}&hourly=precipitation&start_date=${sDate}&end_date=${eDate}&timezone=Asia%2FShanghai`);
+      if (!resp.ok) throw new Error('API请求失败');
+      data = await resp.json();
+    } else {
+      const resp = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&hourly=precipitation&past_days=${daysBack}&forecast_days=${daysForward}&timezone=Asia%2FShanghai`);
+      if (!resp.ok) throw new Error('API请求失败');
+      data = await resp.json();
+    }
+
+    const times = data.hourly.time;
+    const precip = data.hourly.precipitation;
+    const results = [];
+    for (let i = 0; i < times.length; i++) {
+      const t = new Date(times[i]);
+      if (t >= startTime && t <= endTime) {
+        results.push({ time: t, precip: precip[i] || 0 });
+      }
+    }
+
+    if (results.length === 0) {
+      area.innerHTML = '<div class="empty-hint"><p>所选时间段内无数据</p><p class="sub">请调整时间范围后重试</p></div>';
+      return;
+    }
+
+    const total = results.reduce((s, r) => s + r.precip, 0);
+    const maxPrecip = Math.max(...results.map(r => r.precip));
+    const rainingHours = results.filter(r => r.precip > 0).length;
+    const status = getRainStatus(total);
+    const hoursDiff = Math.round((endTime - startTime) / 3600000);
+    const rangeLabel = formatDT(startTime) + ' ~ ' + formatDT(endTime);
+
+    area.innerHTML = `
+      <div class="location-name">${locationName} <span class="badge badge-forecast">Open-Meteo预报</span></div>
+      <div style="font-size:12px;color:#999;margin-bottom:12px">${rangeLabel}（共${hoursDiff}小时）</div>
+      <div class="info-cards">
+        <div class="info-card total">
+          <div class="label">累计降雨量</div>
+          <div class="value">${total.toFixed(1)} mm</div>
+        </div>
+        <div class="info-card max">
+          <div class="label">最大小时降雨</div>
+          <div class="value">${maxPrecip.toFixed(1)} mm</div>
+        </div>
+        <div class="info-card status">
+          <div class="label">降雨等级</div>
+          <div class="value" style="font-size:20px">${status}</div>
+        </div>
+        <div class="info-card hours">
+          <div class="label">有降雨时数</div>
+          <div class="value">${rainingHours} h</div>
+        </div>
+      </div>
+      <div class="chart-wrapper">
+        <h3>逐时降雨量</h3>
+        <div style="position:relative;height:260px">
+          <canvas id="rainChart"></canvas>
+        </div>
+      </div>
+    `;
+
+    renderChartData(results, hoursDiff);
+    updateTownRainDots();
+
+  } catch (err) {
+    area.innerHTML = `<div class="empty-hint"><p>数据获取失败</p><p class="sub">${err.message}</p></div>`;
+  }
+}
+
+function renderChartData(results, hoursDiff) {
+  const labels = results.map(r => {
+    const p = n => (n < 10 ? '0' : '') + n;
+    const m = r.time.getMonth() + 1, d = r.time.getDate(), h = r.time.getHours();
+    return hoursDiff > 48 ? p(m) + '/' + p(d) + ' ' + p(h) + ':00' : p(h) + ':00';
+  });
+  const values = results.map(r => r.precip);
+
+  const ctx = document.getElementById('rainChart').getContext('2d');
+  if (chart) chart.destroy();
+
+  chart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        label: '降雨量 (mm)',
+        data: values,
+        backgroundColor: values.map(v =>
+          v === 0 ? 'rgba(200,200,200,0.4)' :
+          v < 2.5 ? 'rgba(79,195,247,0.7)' :
+          v < 8 ? 'rgba(33,150,243,0.7)' :
+          v < 16 ? 'rgba(255,152,0,0.7)' :
+          'rgba(244,67,54,0.8)'
+        ),
+        borderRadius: 4, borderSkipped: false,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: c => c.parsed.y.toFixed(1) + ' mm' } }
+      },
+      scales: {
+        y: { beginAtZero: true, title: { display: true, text: '降雨量 (mm)' }, grid: { color: '#f0f0f0' } },
+        x: { grid: { display: false }, ticks: { maxRotation: 45, autoSkip: true, maxTicksLimit: 24 } }
+      }
+    }
+  });
+}
+
+function formatDT(d) {
+  const p = n => (n < 10 ? '0' : '') + n;
+  return p(d.getMonth()+1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
+function getRainStatus(total) {
+  if (total === 0) return '无降雨';
+  if (total < 10) return '小雨';
+  if (total < 25) return '中雨';
+  if (total < 50) return '大雨';
+  if (total < 100) return '暴雨';
+  return '大暴雨';
+}
+
+async function updateTownRainDots() {
+  for (const town of TOWNS) {
+    try {
+      const resp = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${town.lat}&longitude=${town.lng}&hourly=precipitation&past_days=1&forecast_days=1&timezone=Asia%2FShanghai`);
+      const data = await resp.json();
+      const precip = data.hourly.precipitation;
+      const now = new Date();
+      let total = 0;
+      for (let i = precip.length - 1; i >= 0; i--) {
+        const t = new Date(data.hourly.time[i]);
+        if (now - t <= 86400000 && t <= now) total += precip[i] || 0;
+      }
+      const btn = document.getElementById('town-' + town.name);
+      if (btn) {
+        let dc = 'none';
+        if (total > 0 && total < 10) dc = 'light';
+        else if (total >= 10 && total < 25) dc = 'moderate';
+        else if (total >= 25) dc = 'heavy';
+        btn.innerHTML = `<span class="rain-dot ${dc}"></span>${town.name}`;
+      }
+    } catch(e) {}
+  }
+}
+
+async function searchLocation() {
+  const input = document.getElementById('searchInput').value.trim();
+  if (!input) return;
+  const area = document.getElementById('chartArea');
+  area.innerHTML = '<div class="loading">正在搜索...</div>';
+  try {
+    const query = encodeURIComponent(input + ' 黄梅县');
+    const resp = await fetch(`https://nominatim.openstreetmap.org/search?q=${query}&format=json&limit=5&accept-language=zh`, {
+      headers: { 'User-Agent': 'HuangmeiRainApp/1.0' }
+    });
+    const results = await resp.json();
+    if (results.length === 0) {
+      area.innerHTML = '<div class="empty-hint"><p>未找到该地点</p><p class="sub">请尝试其他名称，或直接点击地图选择</p></div>';
+      return;
+    }
+    const r = results[0];
+    clearActive();
+    activeTown = null;
+    useNMC = false;
+    selectPoint(parseFloat(r.lat), parseFloat(r.lon), r.display_name.split(',')[0]);
+  } catch (err) {
+    area.innerHTML = `<div class="empty-hint"><p>搜索失败</p><p class="sub">${err.message}</p></div>`;
+  }
+}
+
+function manualRefresh() {
+  if (currentLat === null) return;
+  if (useNMC) fetchNMCLive();
+  else fetchRainfall(currentLat, currentLng, currentName);
+}
+
+function toggleAutoRefresh() {
+  const toggle = document.getElementById('autoRefreshToggle');
+  const timerEl = document.getElementById('refreshTimer');
+  autoRefreshOn = !autoRefreshOn;
+  toggle.classList.toggle('on', autoRefreshOn);
+  if (autoRefreshOn) {
+    timerEl.style.display = 'inline';
+    refreshCountdown = 600;
+    refreshInterval = setInterval(() => {
+      refreshCountdown--;
+      const min = Math.floor(refreshCountdown / 60);
+      const sec = refreshCountdown % 60;
+      timerEl.textContent = min + ':' + (sec < 10 ? '0' : '') + sec;
+      if (refreshCountdown <= 0 && currentLat !== null) {
+        if (useNMC) fetchNMCLive();
+        else fetchRainfall(currentLat, currentLng, currentName);
+        refreshCountdown = 600;
+      }
+    }, 1000);
+  } else {
+    timerEl.style.display = 'none';
+    if (refreshInterval) clearInterval(refreshInterval);
+    refreshInterval = null;
+  }
+}
+
+document.addEventListener('DOMContentLoaded', init);
+</script>
+
+</body>
+</html>
